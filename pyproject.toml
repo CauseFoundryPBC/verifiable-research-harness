@@ -1,0 +1,31 @@
+[project]
+name = "verifiable-research-harness"
+version = "0.1.0"
+description = "SEAM-01: workspace bootstrapper, canonical contracts and fail-closed epistemic CI linters."
+readme = "AGENTS.md"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp==2.3.0",
+    "a2a-sdk==1.3.0",
+    "jsonschema>=4.23",
+    "pyyaml",
+    "tiktoken",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-cov",
+]
+
+[tool.uv]
+package = false
+default-groups = ["dev"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+
+[tool.coverage.run]
+branch = false
+source = ["scripts"]

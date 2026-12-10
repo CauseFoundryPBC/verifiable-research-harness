@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+scratch/raw_logs/*
+!scratch/raw_logs/.gitkeep
+scratch/daily_drafts/*
+!scratch/daily_drafts/.gitkeep
+scratch/quarantine/*
+!scratch/quarantine/.gitkeep

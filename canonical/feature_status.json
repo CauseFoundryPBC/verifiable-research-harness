@@ -1,0 +1,21 @@
+{
+  "schema_version": "feature_status.v1",
+  "updated_at_utc": "2026-12-10T22:40:00Z",
+  "bound_deliverable": "verifiable-research-harness-v0.1",
+  "seams": {
+    "SEAM-01": {
+      "title": "Workspace bootstrapper, canonical contracts, top-10 fail-closed linters",
+      "status": "IN_REVIEW",
+      "branch": "feat/seam-01-linters",
+      "evidence_class": "HYPOTHESIS_DESIGN",
+      "receipts": []
+    },
+    "SEAM-02": {
+      "title": "Refind MCP server and memory transaction commit",
+      "status": "IN_PROGRESS_ELSEWHERE",
+      "branch": null,
+      "evidence_class": "HYPOTHESIS_DESIGN",
+      "receipts": []
+    }
+  }
+}

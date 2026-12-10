@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vrh.local/contracts/epistemic-claim-receipt.v1.json",
+  "title": "Epistemic claim receipt v1",
+  "description": "One line of evidence_ledger/receipts.jsonl. Evidence class decides which witness fields are mandatory.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "claim_id",
+    "claim_text",
+    "evidence_class",
+    "status",
+    "created_at_utc",
+    "author_model_family",
+    "derived_from",
+    "source_witness",
+    "critic_audit",
+    "provenance_anchor"
+  ],
+  "properties": {
+    "schema_version": { "const": "epistemic-claim-receipt.v1" },
+    "claim_id": { "$ref": "#/$defs/claim_id" },
+    "claim_text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "evidence_class": { "enum": ["EXECUTED_ARTIFACT", "PRIMARY_SOURCE", "HYPOTHESIS_DESIGN"] },
+    "status": {
+      "enum": [
+        "SETTLED",
+        "HYPOTHESIS_ONLY",
+        "ABSTAIN",
+        "CANNOT_VERIFY",
+        "QUARANTINED",
+        "UNSETTLED_UPSTREAM_REVOKED"
+      ]
+    },
+    "created_at_utc": { "$ref": "#/$defs/utc_timestamp" },
+    "author_model_family": { "$ref": "#/$defs/model_family" },
+    "derived_from": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/claim_id" },
+      "uniqueItems": true
+    },
+    "source_witness": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "git_commit_sha": { "type": "string" },
+        "command": { "type": "string", "minLength": 1 },
+        "command_exit_code": { "type": "integer" },
+        "stdout_sha256": { "type": "string" },
+        "metric_kind": { "enum": ["OBSERVED_TOOL_METRIC", "ESTIMATED_TARGET_UNVERIFIED"] },
+        "source_url": { "type": "string" },
+        "retrieved_at_utc": { "type": "string" },
+        "verbatim_quote": { "type": "string" },
+        "snapshot_sha256": { "type": "string" },
+        "design_rationale": { "type": "string" }
+      }
+    },
+    "critic_audit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["critic_model_family", "critic", "blinded_input", "critic_payload", "verdict", "scores"],
+      "properties": {
+        "critic_model_family": { "$ref": "#/$defs/model_family" },
+        "critic": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mcp_tools"],
+          "properties": {
+            "mcp_tools": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["read", "write"],
+              "properties": {
+                "read": { "type": "array", "items": { "type": "string" } },
+                "write": { "type": "array", "maxItems": 0 }
+              }
+            }
+          }
+        },
+        "blinded_input": { "const": true },
+        "critic_payload": { "type": "string" },
+        "verdict": { "anyOf": [{ "enum": ["PASS", "FAIL"] }, { "$ref": "#/$defs/abstention_code" }] },
+        "scores": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    },
+    "provenance_anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ledger_seq", "prev_receipt_sha256", "anchored_at_utc"],
+      "properties": {
+        "ledger_seq": { "type": "integer", "minimum": 0 },
+        "prev_receipt_sha256": { "anyOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "anchored_at_utc": { "$ref": "#/$defs/utc_timestamp" },
+        "merkle_checkpoint": { "type": "string" }
+      }
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "key_id", "value"],
+      "properties": {
+        "alg": { "const": "hmac-sha256" },
+        "key_id": { "type": "string", "minLength": 1 },
+        "value": { "$ref": "#/$defs/sha256" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "evidence_class": { "const": "EXECUTED_ARTIFACT" } }, "required": ["evidence_class"] },
+      "then": {
+        "properties": {
+          "status": { "enum": ["SETTLED", "QUARANTINED", "UNSETTLED_UPSTREAM_REVOKED"] },
+          "source_witness": {
+            "required": ["git_commit_sha", "command", "command_exit_code", "stdout_sha256", "metric_kind"],
+            "properties": {
+              "git_commit_sha": { "pattern": "^[0-9a-f]{40}$" },
+              "command_exit_code": { "const": 0 },
+              "stdout_sha256": { "$ref": "#/$defs/sha256" },
+              "metric_kind": { "const": "OBSERVED_TOOL_METRIC" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "evidence_class": { "const": "PRIMARY_SOURCE" } }, "required": ["evidence_class"] },
+      "then": {
+        "properties": {
+          "status": { "enum": ["SETTLED", "QUARANTINED", "UNSETTLED_UPSTREAM_REVOKED"] },
+          "source_witness": {
+            "required": ["source_url", "retrieved_at_utc", "verbatim_quote", "snapshot_sha256"],
+            "properties": {
+              "source_url": { "pattern": "^https://[^\\s]+$" },
+              "retrieved_at_utc": { "$ref": "#/$defs/utc_timestamp" },
+              "verbatim_quote": { "minLength": 10 },
+              "snapshot_sha256": { "$ref": "#/$defs/sha256" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "evidence_class": { "const": "HYPOTHESIS_DESIGN" } }, "required": ["evidence_class"] },
+      "then": {
+        "properties": {
+          "status": { "enum": ["HYPOTHESIS_ONLY", "ABSTAIN", "CANNOT_VERIFY"] },
+          "source_witness": {
+            "required": ["metric_kind"],
+            "properties": { "metric_kind": { "const": "ESTIMATED_TARGET_UNVERIFIED" } }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "claim_id": { "type": "string", "pattern": "^CLM-[A-Z0-9-]{3,64}$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "utc_timestamp": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$" },
+    "model_family": { "enum": ["anthropic", "google", "xai", "alibaba_qwen", "meta_llama", "local_open"] },
+    "abstention_code": { "enum": ["NO_VERIFIED_DELTA", "ABSTAIN", "CANNOT_VERIFY", "PREMISE_FALSE"] }
+  }
+}
