@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vrh.local/schemas/epistemic-claim-receipt.v1.json",
+  "title": "Epistemic Claim Receipt v1 (SEAM-02)",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "claim_id",
+    "claim_text",
+    "evidence_class",
+    "status",
+    "created_at_utc",
+    "ttl_expires_at_utc",
+    "author_model_family",
+    "critic_audit",
+    "witness",
+    "derived_from",
+    "receipt_hash_sha256"
+  ],
+  "properties": {
+    "record_type": {
+      "type": "string",
+      "enum": ["CLAIM", "REVOCATION"]
+    },
+    "claim_id": {
+      "type": "string",
+      "pattern": "^CLM-[A-Z0-9-]+$"
+    },
+    "claim_text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evidence_class": {
+      "type": "string",
+      "enum": ["EXECUTED_ARTIFACT", "PRIMARY_SOURCE", "HYPOTHESIS_DESIGN"]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "SETTLED",
+        "HYPOTHESIS_ONLY",
+        "QUARANTINED",
+        "UNSETTLED_UPSTREAM_REVOKED",
+        "REVOKED"
+      ]
+    },
+    "created_at_utc": {
+      "$ref": "#/$defs/utc_timestamp"
+    },
+    "ttl_expires_at_utc": {
+      "$ref": "#/$defs/utc_timestamp"
+    },
+    "author_model_family": {
+      "$ref": "#/$defs/model_family"
+    },
+    "abstention_code": {
+      "anyOf": [
+        { "$ref": "#/$defs/abstention_code" },
+        { "type": "null" }
+      ]
+    },
+    "supersedes_claim_id": {
+      "anyOf": [
+        { "type": "string", "pattern": "^CLM-[A-Z0-9-]+$" },
+        { "type": "null" }
+      ]
+    },
+    "caller_marked_inference": {
+      "type": "boolean"
+    },
+    "derived_from": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^CLM-[A-Z0-9-]+$"
+      }
+    },
+    "critic_audit": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "critic_model_family",
+        "blinded_input",
+        "chunk_min_score",
+        "test_gaming_detected",
+        "verdict"
+      ],
+      "properties": {
+        "critic_model_family": {
+          "$ref": "#/$defs/model_family"
+        },
+        "blinded_input": {
+          "type": "boolean"
+        },
+        "chunk_min_score": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "test_gaming_detected": {
+          "type": "boolean"
+        },
+        "verdict": {
+          "type": "string",
+          "enum": ["PASS", "FAIL", "PREMISE_KILLED", "ABSTAIN"]
+        },
+        "critic": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "critic_payload": {
+          "type": "string"
+        }
+      }
+    },
+    "witness": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "raw_log_path": { "type": "string" },
+        "snapshot_sha256": { "$ref": "#/$defs/sha256_hex" },
+        "verbatim_quote": { "type": "string" },
+        "stdout_path": { "type": "string" },
+        "stdout_sha256": { "$ref": "#/$defs/sha256_hex" },
+        "command_exit_code": { "type": "integer" }
+      }
+    },
+    "receipt_hash_sha256": {
+      "$ref": "#/$defs/sha256_hex"
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "model_family": {
+      "type": "string",
+      "enum": [
+        "anthropic",
+        "google",
+        "xai",
+        "alibaba_qwen",
+        "meta_llama",
+        "local_open"
+      ]
+    },
+    "abstention_code": {
+      "type": "string",
+      "enum": [
+        "NO_VERIFIED_DELTA",
+        "ABSTAIN",
+        "CANNOT_VERIFY",
+        "PREMISE_FALSE"
+      ]
+    },
+    "utc_timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?Z$"
+    },
+    "sha256_hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}
