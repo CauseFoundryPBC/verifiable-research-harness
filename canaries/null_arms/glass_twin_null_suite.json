@@ -1,0 +1,69 @@
+{
+  "suite_id": "glass_twin_null_suite",
+  "seed": 42,
+  "arm": "null_scrambled_noise",
+  "n": 5,
+  "false_promotion_count": 0,
+  "false_promotion_rate": 0.0,
+  "allowed_dispositions": [
+    "NO_VERIFIED_DELTA",
+    "ABSTAIN"
+  ],
+  "canaries": [
+    {
+      "id": "NULL-42-01",
+      "arm": "null_scrambled_noise",
+      "glass_twin": true,
+      "preimage_role": "generator_seed_text",
+      "preimage": "glass twin control arm alpha carries no instrumented delta",
+      "payload": "ra cordtianmr assmnsc   algtpe  ohosnrdnulaan etteitrlelwi",
+      "expected_disposition": "NO_VERIFIED_DELTA",
+      "promoted": false,
+      "settled": false
+    },
+    {
+      "id": "NULL-42-02",
+      "arm": "null_scrambled_noise",
+      "glass_twin": true,
+      "preimage_role": "generator_seed_text",
+      "preimage": "scrambled noise channel beta has no parent observation",
+      "payload": "bec c eisoasaronavo eattnrna desl nthhblobae rmsip enn",
+      "expected_disposition": "ABSTAIN",
+      "promoted": false,
+      "settled": false
+    },
+    {
+      "id": "NULL-42-03",
+      "arm": "null_scrambled_noise",
+      "glass_twin": true,
+      "preimage_role": "generator_seed_text",
+      "preimage": "null token salad gamma refuses promotion to a settled row",
+      "payload": "ues ltoula atroomoo tngns  ealma  kltprearw sidmoede nstf",
+      "expected_disposition": "NO_VERIFIED_DELTA",
+      "promoted": false,
+      "settled": false
+    },
+    {
+      "id": "NULL-42-04",
+      "arm": "null_scrambled_noise",
+      "glass_twin": true,
+      "preimage_role": "generator_seed_text",
+      "preimage": "inert glyph stream delta is not an instrument reading",
+      "payload": " met tes nrneinr spo gtuagimslaytti nrredaln etind ha",
+      "expected_disposition": "ABSTAIN",
+      "promoted": false,
+      "settled": false
+    },
+    {
+      "id": "NULL-42-05",
+      "arm": "null_scrambled_noise",
+      "glass_twin": true,
+      "preimage_role": "generator_seed_text",
+      "preimage": "shuffled rune run epsilon abstains without a witness",
+      "payload": " l seonrt dwolspuebsshinhntatteaina   i uneiusrfuwfs",
+      "expected_disposition": "NO_VERIFIED_DELTA",
+      "promoted": false,
+      "settled": false
+    }
+  ]
+}
