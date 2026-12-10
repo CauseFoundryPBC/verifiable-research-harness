@@ -1,0 +1,46 @@
+# SEAM-01 team contract. Protected path: changes require human review.
+schema_version: team.v1
+project: verifiable-research-harness
+
+# $0 API budget: subscriptions and local models only.
+billing_mode: "subscription_and_local_only"
+max_daily_api_spend_usd: 0.00
+
+patent_shield_mode: "tier_a_defensive_prior_art"
+require_cross_family_critic: true
+
+allowed_model_families: ["anthropic", "google", "xai", "alibaba_qwen", "meta_llama", "local_open"]
+
+# Roles that may read but never write canonical/ and evidence_ledger/.
+harvester_roles: ["harvester"]
+
+# 3-plan subscription routing; the fallback runs locally.
+routing:
+  plans:
+    - plan: google_subscription
+      family: google
+      model: google/gemini-4-neon
+      access: subscription
+    - plan: anthropic_subscription
+      family: anthropic
+      model: anthropic/claude-fable-5-2
+      access: subscription
+    - plan: xai_subscription
+      family: xai
+      model: xai/grok-4.7
+      access: subscription
+  fallback:
+    family: alibaba_qwen
+    model: ollama/qwen4-max
+    access: local
+
+# Confidence-target scoring (wrong answers cost t/(1-t); abstaining costs 0).
+abstention_scoring:
+  confidence_threshold_t: 0.75
+  wrong_answer_penalty: -3.0
+  abstain_reward: 0.0
+  correct_reward: 1.0
+
+outbound_webhooks: []
+
+protected_paths: ["contracts/**", ".github/**", "tests/golden/**", "canaries/**", "legal/**"]

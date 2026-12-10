@@ -1,0 +1,8 @@
+.git
+.venv
+**/__pycache__
+.coverage
+.pytest_cache
+scratch/raw_logs
+scratch/daily_drafts
+scratch/quarantine

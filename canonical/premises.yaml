@@ -1,0 +1,46 @@
+# Seed premises for SEAM-01.
+# Every entry below was supplied by the operator in the SEAM-01 brief and has
+# NOT been checked against a primary source in this repo. Each stays
+# HYPOTHESIS_DESIGN / CANNOT_VERIFY until a PRIMARY_SOURCE receipt
+# (source_url, retrieved_at_utc, verbatim_quote, snapshot_sha256) settles it.
+schema_version: premises.v1
+premises:
+  - id: PRM-LAW-CA-ADMT
+    kind: law
+    jurisdiction: US-CA
+    statement: "California automated decision-making technology (ADMT) obligations apply from the effective date."
+    effective_date: "2027-01-01"
+    evidence_class: HYPOTHESIS_DESIGN
+    status: CANNOT_VERIFY
+    provenance: operator_brief_seam01
+  - id: PRM-LAW-CO-SB26189
+    kind: law
+    jurisdiction: US-CO
+    statement: "Colorado SB26-189 obligations apply from the effective date."
+    effective_date: "2027-01-01"
+    evidence_class: HYPOTHESIS_DESIGN
+    status: CANNOT_VERIFY
+    provenance: operator_brief_seam01
+  - id: PRM-LAW-IL-HB3773
+    kind: law
+    jurisdiction: US-IL
+    statement: "Illinois HB 3773 (AI in employment decisions, Human Rights Act amendment) applies from the effective date."
+    effective_date: "2026-01-01"
+    notes: "IDHR proposed rules (Part 2520) withdrawn June 26, 2026; statute effective without those rules."
+    evidence_class: HYPOTHESIS_DESIGN
+    status: CANNOT_VERIFY
+    provenance: operator_brief_seam01
+  - id: PRM-PROTO-MCP
+    kind: protocol
+    statement: "Target the MCP 2026-07-28 stateless core only (no session headers, no legacy streaming transport, no dynamic client registration, no token passthrough). Pinned SDKs: mcp==2.3.0, a2a-sdk==1.3.0."
+    effective_date: "2026-07-28"
+    evidence_class: HYPOTHESIS_DESIGN
+    status: CANNOT_VERIFY
+    provenance: operator_brief_seam01
+  - id: PRM-MODEL-STACK
+    kind: model_stack
+    statement: "Subscription routing google/gemini-4-neon, anthropic/claude-fable-5-2, xai/grok-4.7; local fallback ollama/qwen4-max. Allowed families: anthropic, google, xai, alibaba_qwen, meta_llama, local_open."
+    effective_date: "2026-12-07"
+    evidence_class: HYPOTHESIS_DESIGN
+    status: CANNOT_VERIFY
+    provenance: operator_brief_seam01

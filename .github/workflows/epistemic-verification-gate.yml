@@ -1,0 +1,59 @@
+# SEAM-01 fail-closed epistemic verification gate. Protected path.
+name: epistemic-verification-gate
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "17 6 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  ttl-deadman:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: TTL dead-man check (runs before anything else)
+        run: uv run --frozen python scripts/lint_ttl_deadman.py
+
+  gate:
+    needs: ttl-deadman
+    runs-on: ubuntu-latest
+    env:
+      BASE_REF: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+
+      - name: Safe source extraction (SEC-03)
+        run: |
+          git archive --format=tar HEAD > "$RUNNER_TEMP/src.tar"
+          uv run --frozen python scripts/check_diff_chunk_budget.py extract --archive "$RUNNER_TEMP/src.tar" --dest "$RUNNER_TEMP/src"
+
+      - name: Diff and chunk budget with critic scores (pull requests)
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          uv run --frozen python scripts/check_diff_chunk_budget.py budget --base "origin/$BASE_REF" --scores scratch/critic_scores.json
+
+      - name: Epistemic linters (preflight + all ten)
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            uv run --frozen python scripts/run_epistemic_linters.py --base "origin/$BASE_REF" --scores scratch/critic_scores.json
+          else
+            uv run --frozen python scripts/run_epistemic_linters.py
+          fi
+
+      - name: Container 1 (offline, read-only, no capabilities)
+        run: |
+          docker build -f "$RUNNER_TEMP/src/Dockerfile.test" -t vrh-seam01-test "$RUNNER_TEMP/src"
+          docker run --rm --network none --read-only --cap-drop=ALL --security-opt no-new-privileges --tmpfs /tmp vrh-seam01-test
