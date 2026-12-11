@@ -649,3 +649,272 @@ def test_ingest_verdicts_cross_family_and_fail_closed(tmp_path: Path) -> None:
     empty_dir.mkdir()
     assert exporter.main(["--ingest", str(empty_dir)]) == 1
     assert exporter.main(["--ingest", str(tmp_path / "does_not_exist")]) == 1
+
+
+# ---------------------------------------------------------------------------
+# 4. OAuth 2.1 iss/aud/exp verification and (user_id, scope_fingerprint, handle) binding
+# ---------------------------------------------------------------------------
+
+import base64  # noqa: E402
+import hmac as _hmac  # noqa: E402
+
+import scripts.lint_mcp_a2a as lint_mcp_a2a  # noqa: E402
+from src.oauth21 import OAuthVerifier, TokenError  # noqa: E402
+
+OAUTH_ISS = "https://auth.vrh.test"
+OAUTH_AUD = "https://refind.vrh.test/mcp"
+OAUTH_KEY = b"k" * 32
+OAUTH_NOW = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _mint_token(
+    *, key: bytes = OAUTH_KEY, alg: str = "HS256", typ: str | None = "at+jwt", signature: str | None = None, **overrides: Any
+) -> str:
+    now = int(OAUTH_NOW.timestamp())
+    claims: dict[str, Any] = {"iss": OAUTH_ISS, "aud": OAUTH_AUD, "exp": now + 300, "iat": now, "sub": "user-1", "scope": "refind.read"}
+    for name, value in overrides.items():
+        if value is None:
+            claims.pop(name, None)
+        else:
+            claims[name] = value
+    header: dict[str, Any] = {"alg": alg}
+    if typ is not None:
+        header["typ"] = typ
+    signing_input = f"{_b64url(json.dumps(header).encode())}.{_b64url(json.dumps(claims).encode())}"
+    digest = {"HS256": hashlib.sha256, "HS384": hashlib.sha384, "HS512": hashlib.sha512}.get(alg, hashlib.sha256)
+    sig = signature if signature is not None else _b64url(_hmac.new(key, signing_input.encode("ascii"), digest).digest())
+    return f"{signing_input}.{sig}"
+
+
+def _verifier(clock: list[datetime] | None = None) -> OAuthVerifier:
+    clock = clock or [OAUTH_NOW]
+    return OAuthVerifier(issuer=OAUTH_ISS, audience=OAUTH_AUD, key=OAUTH_KEY, leeway_seconds=0, now_fn=lambda: clock[0])
+
+
+def test_oauth_verifier_accepts_valid_and_rejects_expired_wrong_iss_wrong_aud() -> None:
+    verifier = _verifier()
+    claims = verifier.verify(_mint_token())
+    assert claims["sub"] == "user-1" and claims["iss"] == OAUTH_ISS and claims["aud"] == OAUTH_AUD
+    assert verifier.verify(_mint_token(aud=["https://other.test", OAUTH_AUD], alg="HS512"))["sub"] == "user-1"
+    assert verifier.verify(_mint_token(typ="application/at+jwt", alg="HS384"))["sub"] == "user-1"
+
+    now = int(OAUTH_NOW.timestamp())
+    with pytest.raises(TokenError, match="token expired"):
+        verifier.verify(_mint_token(exp=now - 1))
+    with pytest.raises(TokenError, match="token expired"):
+        verifier.verify(_mint_token(exp=now))  # exp is exclusive
+    with pytest.raises(TokenError, match="issuer mismatch"):
+        verifier.verify(_mint_token(iss="https://evil.test"))
+    with pytest.raises(TokenError, match="issuer mismatch"):
+        verifier.verify(_mint_token(iss=None))
+    with pytest.raises(TokenError, match="audience mismatch"):
+        verifier.verify(_mint_token(aud="https://other-resource.test/mcp"))
+    with pytest.raises(TokenError, match="audience mismatch"):
+        verifier.verify(_mint_token(aud=None))
+    with pytest.raises(TokenError, match="audience mismatch"):
+        verifier.verify(_mint_token(aud=42))
+
+    # Leeway is bounded and applies symmetrically to exp and nbf/iat.
+    lenient = OAuthVerifier(issuer=OAUTH_ISS, audience=OAUTH_AUD, key=OAUTH_KEY, leeway_seconds=30, now_fn=lambda: OAUTH_NOW)
+    assert lenient.verify(_mint_token(exp=now - 10))["sub"] == "user-1"
+    with pytest.raises(TokenError, match="token expired"):
+        lenient.verify(_mint_token(exp=now - 30))
+
+
+def test_oauth_verifier_fails_closed_on_signature_alg_typ_and_shape() -> None:
+    verifier = _verifier()
+    now = int(OAUTH_NOW.timestamp())
+    cases: list[tuple[str, str]] = [
+        (_mint_token(key=b"x" * 32), "invalid token signature"),
+        (_mint_token(signature=""), "malformed bearer token"),
+        (_mint_token(alg="none"), "unsupported token alg"),
+        (_mint_token(alg="RS256"), "unsupported token alg"),
+        (_mint_token(typ=None), "typ must be at\\+jwt"),
+        (_mint_token(typ="JWT"), "typ must be at\\+jwt"),
+        (_mint_token(exp=None), "missing exp"),
+        (_mint_token(exp=True), "missing exp"),
+        (_mint_token(exp="9999999999"), "missing exp"),
+        (_mint_token(nbf=now + 60), "nbf is in the future"),
+        (_mint_token(iat=now + 60), "iat is in the future"),
+        (_mint_token(nbf="soon"), "nbf is in the future or invalid"),
+        (_mint_token(sub=None), "missing sub"),
+        (_mint_token(sub=""), "missing sub"),
+        ("not-a-jwt", "malformed bearer token"),
+        ("a.b", "malformed bearer token"),
+        ("a.b.c.d", "malformed bearer token"),
+        ("!!.!!.!!", "malformed bearer token"),
+        (f"{_b64url(b'[1]')}.{_b64url(b'{}')}.{_b64url(b'sig')}", "malformed bearer token"),
+        (f"{_b64url(b'{bad json')}.{_b64url(b'{}')}.{_b64url(b'sig')}", "malformed bearer token"),
+    ]
+    for token, message in cases:
+        with pytest.raises(TokenError, match=message):
+            verifier.verify(token)
+    with pytest.raises(TokenError, match="malformed bearer token"):
+        verifier.verify(None)  # type: ignore[arg-type]
+    assert issubclass(TokenError, PermissionError)
+    # A token with the right claims but a different alg header than it was signed with is rejected.
+    h, p, s = _mint_token().split(".")
+    swapped = _b64url(json.dumps({"alg": "HS512", "typ": "at+jwt"}).encode())
+    with pytest.raises(TokenError, match="invalid token signature"):
+        verifier.verify(f"{swapped}.{p}.{s}")
+
+
+def test_oauth_verifier_configuration_and_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValueError, match="issuer and audience"):
+        OAuthVerifier(issuer="", audience=OAUTH_AUD, key=OAUTH_KEY)
+    with pytest.raises(ValueError, match="issuer and audience"):
+        OAuthVerifier(issuer=OAUTH_ISS, audience="", key=OAUTH_KEY)
+    with pytest.raises(ValueError, match="at least 32 bytes"):
+        OAuthVerifier(issuer=OAUTH_ISS, audience=OAUTH_AUD, key=b"short")
+    with pytest.raises(ValueError, match="leeway_seconds"):
+        OAuthVerifier(issuer=OAUTH_ISS, audience=OAUTH_AUD, key=OAUTH_KEY, leeway_seconds=3600)
+    assert "k" * 32 not in repr(OAuthVerifier(issuer=OAUTH_ISS, audience=OAUTH_AUD, key=OAUTH_KEY))
+
+    monkeypatch.delenv("VRH_TEST_OAUTH_KEY", raising=False)
+    with pytest.raises(ValueError, match="VRH_TEST_OAUTH_KEY"):
+        OAuthVerifier.from_env(OAUTH_ISS, OAUTH_AUD, "VRH_TEST_OAUTH_KEY")
+    monkeypatch.setenv("VRH_TEST_OAUTH_KEY", OAUTH_KEY.decode())
+    env_verifier = OAuthVerifier.from_env(OAUTH_ISS, OAUTH_AUD, "VRH_TEST_OAUTH_KEY")
+    assert env_verifier.key == OAUTH_KEY
+    # Default clock (no now_fn) uses real UTC time: a token that expired in 2026-12 at noon is rejected later.
+    with pytest.raises(TokenError, match="token expired"):
+        env_verifier.verify(_mint_token(exp=int(datetime(2000, 1, 1, tzinfo=timezone.utc).timestamp())))
+
+
+def _oauth_engine(tmp_path: Path, clock: list[datetime], ttl: int = 900) -> ReFindEngine:
+    raw_dir = tmp_path / "raw_logs"
+    raw_dir.mkdir(exist_ok=True)
+    (raw_dir / "trace.log").write_text("Alpha signal verified.\n\nBeta drift absent.", encoding="utf-8")
+    engine = ReFindEngine(raw_dir, state_ttl_seconds=ttl, now_fn=lambda: clock[0], verifier=_verifier(clock))
+    engine.index_raw_logs()
+    return engine
+
+
+def test_refind_oauth_tokens_bind_server_side_identity(tmp_path: Path) -> None:
+    clock = [OAUTH_NOW]
+    engine = _oauth_engine(tmp_path, clock)
+    now = int(OAUTH_NOW.timestamp())
+    token = _mint_token(exp=now + 120)
+
+    res = engine.keyword_search("Alpha", access_token=token)
+    assert res["results"] and res["results"][0]["session_id"] == "trace.log"
+    # The handle never outlives the bearer token (TTL 900s, token exp 120s).
+    assert res["expires_at_utc"] == "2026-12-10T12:02:00Z"
+    row = engine.conn.execute("SELECT user_id, scope_fingerprint FROM state_handles WHERE handle = ?", (res["state_handle"],)).fetchone()
+    assert row["user_id"] == "user-1"
+    assert len(row["scope_fingerprint"]) == 64
+    fingerprint = row["scope_fingerprint"]
+
+    # Client may restate the derived identity, but never assert a different one.
+    snip = engine.snippet_search("Alpha", user_id="user-1", scope_fingerprint=fingerprint, state_handle=res["state_handle"], access_token=token)
+    assert snip["results"][0]["snippet"] == "Alpha signal verified."
+    with pytest.raises(PermissionError, match="token identity binding mismatch"):
+        engine.keyword_search("Alpha", user_id="someone-else", access_token=token)
+    with pytest.raises(PermissionError, match="token identity binding mismatch"):
+        engine.keyword_search("Alpha", scope_fingerprint="forged-scope", access_token=token)
+
+    # Scope order and duplicates do not change the fingerprint; a different scope set does.
+    same_scope = _mint_token(scope="refind.read refind.read")
+    assert engine.chunk_read("trace.log#c0000", state_handle=snip["state_handle"], access_token=same_scope)["integrity_verified"] is True
+    wider = _mint_token(scope="refind.read refind.admin")
+    with pytest.raises(PermissionError, match="state handle binding mismatch"):
+        engine.keyword_search("Alpha", state_handle=snip["state_handle"], access_token=wider)
+
+    # Mismatched (user_id, scope_fingerprint, handle): user-2's token cannot use user-1's handle.
+    with pytest.raises(PermissionError, match="state handle binding mismatch"):
+        engine.keyword_search("Alpha", state_handle=res["state_handle"], access_token=_mint_token(sub="user-2"))
+    # A handle that is not bound to anything is unknown.
+    with pytest.raises(PermissionError, match="unknown state handle"):
+        engine.keyword_search("Alpha", state_handle=res["state_handle"] + "x", access_token=token)
+
+    # Missing, expired, wrong-iss and wrong-aud tokens are all refused on every tool.
+    bad_tokens = {
+        "malformed bearer token": None,
+        "token expired": _mint_token(exp=now - 1),
+        "issuer mismatch": _mint_token(iss="https://evil.test"),
+        "audience mismatch": _mint_token(aud="https://another-resource.test"),
+    }
+    for message, bad in bad_tokens.items():
+        with pytest.raises(TokenError, match=message):
+            engine.keyword_search("Alpha", access_token=bad)
+        with pytest.raises(TokenError, match=message):
+            engine.snippet_search("Alpha", access_token=bad)
+        with pytest.raises(TokenError, match=message):
+            engine.chunk_read("trace.log#c0000", access_token=bad)
+
+    # After the token's exp, the token is rejected even though the handle is gone too.
+    clock[0] = OAUTH_NOW + timedelta(seconds=121)
+    with pytest.raises(TokenError, match="token expired"):
+        engine.keyword_search("Alpha", state_handle=res["state_handle"], access_token=token)
+    engine.close()
+
+
+def test_refind_without_verifier_refuses_bearer_tokens(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw_logs"
+    raw_dir.mkdir()
+    engine = ReFindEngine(raw_dir)
+    with pytest.raises(PermissionError, match="no OAuth verifier is configured"):
+        engine.keyword_search("Alpha", user_id="u", scope_fingerprint="s", access_token=_mint_token())
+    res = engine.keyword_search("Alpha", user_id="u", scope_fingerprint="s")
+    # Handle tuple binding: same handle, different user_id or scope_fingerprint fails.
+    with pytest.raises(PermissionError, match="state handle binding mismatch"):
+        engine.chunk_read("x#c0000", user_id="u", scope_fingerprint="s2", state_handle=res["state_handle"])
+    with pytest.raises(PermissionError, match="state handle binding mismatch"):
+        engine.snippet_search("Alpha", user_id="ü", scope_fingerprint="s", state_handle=res["state_handle"])
+    engine.close()
+
+
+def test_refind_mcp_tools_and_cli_with_oauth(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    clock = [OAUTH_NOW]
+    engine = _oauth_engine(tmp_path, clock)
+    server = build_mcp_server(engine)
+
+    async def _call(name: str, args: dict[str, Any]) -> Any:
+        return await server.call_tool(name, args)
+
+    ok = asyncio.run(_call("keyword_search", {"query": "Alpha", "access_token": _mint_token()}))
+    assert ok.is_error is False
+    assert json.loads(ok.content[0].text)["results"]
+    # Rejected tokens fail the call; the rejection reason stays server-side (chained cause).
+    for name, args, message in (
+        ("keyword_search", {"query": "Alpha", "access_token": _mint_token(aud="https://x.test")}, "audience mismatch"),
+        ("snippet_search", {"query": "Alpha", "access_token": _mint_token(iss="https://evil.test")}, "issuer mismatch"),
+        ("chunk_read", {"chunk_id": "trace.log#c0000"}, "malformed bearer token"),
+    ):
+        with pytest.raises(Exception) as excinfo:
+            asyncio.run(_call(name, args))
+        assert isinstance(excinfo.value.__cause__, TokenError)
+        assert message in str(excinfo.value.__cause__)
+        assert message not in str(excinfo.value)
+    engine.close()
+
+    raw_dir = tmp_path / "raw_logs"
+    with pytest.raises(SystemExit):
+        refind_main(["--raw-logs", str(raw_dir), "--discover", "--oauth-issuer", OAUTH_ISS])
+    monkeypatch.delenv("VRH_OAUTH_HS_KEY", raising=False)
+    with pytest.raises(ValueError, match="VRH_OAUTH_HS_KEY"):
+        refind_main(["--raw-logs", str(raw_dir), "--discover", "--oauth-issuer", OAUTH_ISS, "--oauth-audience", OAUTH_AUD])
+    monkeypatch.setenv("VRH_OAUTH_HS_KEY", OAUTH_KEY.decode())
+    capsys.readouterr()
+    assert refind_main(["--raw-logs", str(raw_dir), "--discover", "--oauth-issuer", OAUTH_ISS, "--oauth-audience", OAUTH_AUD]) == 0
+    assert json.loads(capsys.readouterr().out)["stateless"] is True
+
+
+def test_lint_mcp_a2a_passes_on_server_and_new_modules_stay_clean() -> None:
+    assert lint_mcp_a2a.main(["--root", str(ROOT)]) == 0
+    for mod in ("oauth21.py", "refind_rank.py"):
+        low = (ROOT / "src" / mod).read_text(encoding="utf-8").lower()
+        for forbidden in (
+            "-".join(("mcp", "session", "id")),
+            "+".join(("http", "sse")),
+            "_".join(("dynamic", "client", "registration")),
+            "_".join(("token", "passthrough")),
+            " ".join(("import", "openai")),
+            " ".join(("import", "anthropic")),
+            " ".join(("import", "jwt")),
+        ):
+            assert forbidden not in low
