@@ -12,7 +12,7 @@ is kept identical across harnesses. A PostToolUse hook in `.claude/settings.json
    is exported unless `--allow-paid-api` is passed. `OPENAI_API_KEY` always fails.
 2. **Allowed model families only:** anthropic, google, xai, alibaba_qwen, meta_llama, local_open.
    No OpenAI/ChatGPT models. Never route to retired model slugs.
-3. **MCP 2026-07-28 stateless core only.** Pins: `mcp==2.3.0`, `a2a-sdk==1.3.0`. No session-id
+3. **MCP 2026-07-28 stateless core only.** Pins: `mcp==2.3.0`, `a2a-sdk==1.4.1`, `proofbundle==6.6.1`. No session-id
    headers, no legacy streaming transport, no dynamic client registration, no token passthrough.
    OAuth 2.1 tokens must have `iss`/`aud`/`exp` checked and handles bound to
    `(user_id, scope_fingerprint, handle)`.

@@ -873,7 +873,19 @@ def _(ws, mp):
 
 @case("lint_mcp_a2a", "a2a pin drifted")
 def _(ws, mp):
-    edit(ws, Path("pyproject.toml"), '"a2a-sdk==1.3.0"', '"a2a-sdk==1.4.1"')
+    edit(ws, Path("pyproject.toml"), '"a2a-sdk==1.4.1"', '"a2a-sdk==1.3.0"')
+    return run(lint_mcp_a2a.main, ws)
+
+
+@case("lint_mcp_a2a", "proofbundle pin loosened")
+def _(ws, mp):
+    edit(ws, Path("pyproject.toml"), '"proofbundle==6.6.1"', '"proofbundle>=6.6.1"')
+    return run(lint_mcp_a2a.main, ws)
+
+
+@case("lint_mcp_a2a", "proofbundle pin drifted to 7.0.0")
+def _(ws, mp):
+    edit(ws, Path("pyproject.toml"), '"proofbundle==6.6.1"', '"proofbundle==7.0.0"')
     return run(lint_mcp_a2a.main, ws)
 
 
@@ -1289,3 +1301,70 @@ def test_claude_hook_runs_both_linters() -> None:
     settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
     cmds = [h["command"] for entry in settings["hooks"]["PostToolUse"] for h in entry["hooks"]]
     assert any("lint_epistemic_tags.py" in c and "lint_canonical_ceiling.py" in c for c in cmds)
+
+
+# --- recon sync 2026-12-10 -------------------------------------------------
+
+def test_pyproject_and_digest_pins() -> None:
+    import tomllib
+
+    pyproject_text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    deps = tomllib.loads(pyproject_text)["project"]["dependencies"]
+    assert "mcp==2.3.0" in deps
+    assert "a2a-sdk==1.4.1" in deps
+    assert "proofbundle==6.6.1" in deps
+    assert (
+        '"proofbundle==6.6.1",  # HARD PIN (2026-12-10): main branch 7.0.0 '
+        "refuses prereg_verified/anchor_verified with BundleFormatError and changes DSSE verify exit code 1 -> 2"
+        in pyproject_text
+    )
+
+    dockerfile = (ROOT / "Dockerfile.test").read_text(encoding="utf-8")
+    assert (
+        "FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+        in dockerfile
+    )
+    assert (
+        "COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:"
+        "96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 /uv /uvx /bin/"
+        in dockerfile
+    )
+
+    workflow = (ROOT / GATE).read_text(encoding="utf-8")
+    assert "uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2 (node24)" in workflow
+
+
+def test_premises_recon_sync_scope() -> None:
+    doc = vrh_common.load_yaml(ROOT / "canonical" / "premises.yaml")
+    by_id = {row["id"]: row for row in doc["premises"]}
+
+    ca_admt = by_id["PRM-LAW-CA-ADMT"]
+    assert ca_admt["effective_date"] == "2027-01-01"
+    assert "7200" in ca_admt["scope"] and "7222" in ca_admt["scope"]
+    assert "7157" in ca_admt["notes"] and "2027-01-20" in ca_admt["notes"]
+
+    ca_ra = by_id["PRM-LAW-CA-CPPA-RISK-ASSESSMENTS"]
+    assert ca_ra["effective_date"] == "2026-01-01"
+    assert ca_ra["existing_processing_deadline"] == "2027-12-31"
+    assert "7150" in ca_ra["scope"] and "7157" in ca_ra["scope"]
+    assert "2027-01-20" in ca_ra["notes"]
+
+    co = by_id["PRM-LAW-CO-SB26189"]
+    assert co["effective_date"] == "2027-01-01"
+    assert "2026-11-19" in co["notes"] and "xAI v. Weiser" in co["notes"]
+    assert "unverified" in co["notes"].lower()
+
+    il = by_id["PRM-LAW-IL-HB3773"]
+    assert il["effective_date"] == "2026-01-01"
+    assert "2026-06-26" in il["notes"] and "2026-12-14" in il["notes"]
+    assert any("voluntary safeguard" in item and "4-year" in item for item in il["voluntary_safeguards"])
+
+    pb = by_id["PRM-DEP-PROOFBUNDLE-WATCH"]
+    assert pb["pinned_version"] == "6.6.1"
+    assert pb["blocked_upgrade_range"] == ">=7.0.0"
+    assert pb["upgrade_trigger"] == "UNSETTLED_UPSTREAM_REVOKED"
+    assert set(pb["required_contract_invariants"]) == {
+        "prereg_verified=True",
+        "anchor_verified=True",
+        "dsse_verify_exit_code=1",
+    }

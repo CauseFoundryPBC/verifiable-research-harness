@@ -6,7 +6,8 @@
 * Any Python module that imports ``mcp`` or ``a2a`` must validate OAuth 2.1
   ``iss``/``aud``/``exp`` claims (and never disable those checks) and must
   bind handles with a ``(user_id, scope_fingerprint, handle)`` tuple.
-* ``pyproject.toml`` must pin ``mcp==2.3.0`` and ``a2a-sdk==1.3.0``.
+* ``pyproject.toml`` must pin ``mcp==2.3.0``, ``a2a-sdk==1.4.1``, and
+  ``proofbundle==6.6.1``.
 """
 
 from __future__ import annotations
@@ -26,7 +27,11 @@ BANNED = re.compile(r"(?i)\b(Mcp-Session-Id|HTTP\+SSE|dynamic_client_registratio
 DISABLED_CHECK = re.compile(r"""(?i)["']?verify_(iss|aud|exp)["']?\s*[:=]\s*False""")
 DEFAULT_PATHS = ("src", "contracts", "canonical", ".github")
 TEXT_SUFFIXES = {".py", ".md", ".json", ".yaml", ".yml", ".toml", ".txt", ".cfg", ".ini", ""}
-REQUIRED_PINS = {"mcp": "mcp==2.3.0", "a2a-sdk": "a2a-sdk==1.3.0"}
+REQUIRED_PINS = {
+    "mcp": "mcp==2.3.0",
+    "a2a-sdk": "a2a-sdk==1.4.1",
+    "proofbundle": "proofbundle==6.6.1",
+}
 BINDING = ["user_id", "scope_fingerprint", "handle"]
 
 

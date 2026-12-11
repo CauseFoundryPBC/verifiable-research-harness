@@ -25,6 +25,10 @@ jobs:
   gate:
     needs: ttl-deadman
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     env:
       BASE_REF: ${{ github.base_ref }}
     steps:
@@ -57,3 +61,9 @@ jobs:
         run: |
           docker build -f "$RUNNER_TEMP/src/Dockerfile.test" -t vrh-seam01-test "$RUNNER_TEMP/src"
           docker run --rm --network none --read-only --cap-drop=ALL --security-opt no-new-privileges --tmpfs /tmp vrh-seam01-test
+
+      - name: Attest verified source archive
+        if: github.event_name == 'push'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2 (node24)
+        with:
+          subject-path: ${{ runner.temp }}/src.tar
